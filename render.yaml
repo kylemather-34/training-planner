@@ -1,0 +1,36 @@
+# Render Blueprint for the API. See https://render.com/docs/blueprint-spec
+#
+# Deploy: in the Render dashboard, "New +" -> "Blueprint", point it at this repo. Render
+# reads this file and creates the service below; you then fill in the envVars marked
+# `sync: false` in the dashboard (Render won't store secrets in this committed file).
+#
+# Migrations run as part of the container's start command (see backend/Dockerfile) rather
+# than a separate release phase, so they apply on every deploy - safe here because the
+# free plan only ever runs a single instance.
+services:
+  - type: web
+    name: runplanner-api
+    runtime: docker
+    plan: free
+    region: oregon
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: prod
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: BACKEND_URL
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: STRAVA_CLIENT_ID
+        sync: false
+      - key: STRAVA_CLIENT_SECRET
+        sync: false

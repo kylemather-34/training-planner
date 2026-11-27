@@ -1,0 +1,131 @@
+import { clearToken, getToken } from './auth'
+import type {
+  Activity,
+  Me,
+  PlanCreateRequest,
+  PlanDisplay,
+  SyncResult,
+  Units,
+} from './types'
+
+export const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
+
+export class ApiError extends Error {
+  status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+export function stravaLoginUrl(): string {
+  return `${API_URL}/api/auth/strava/login`
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = getToken()
+  const headers: Record<string, string> = { ...(init?.headers as Record<string, string>) }
+  if (token) headers.Authorization = `Bearer ${token}`
+  if (init?.body) headers['Content-Type'] = 'application/json'
+
+  const res = await fetch(`${API_URL}${path}`, { ...init, headers })
+
+  if (res.status === 401) {
+    clearToken()
+    if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+      window.location.assign('/login')
+    }
+    throw new ApiError(401, 'Not signed in')
+  }
+
+  if (!res.ok) {
+    const detail = await res
+      .json()
+      .then((body) => body.detail)
+      .catch(() => null)
+    throw new ApiError(res.status, detail || `Request failed: ${res.status}`)
+  }
+
+  if (res.status === 204) return undefined as T
+  return res.json() as Promise<T>
+}
+
+export function getMe(): Promise<Me> {
+  return request('/api/me')
+}
+
+export function updateMe(units: Units): Promise<Me> {
+  return request('/api/me', { method: 'PATCH', body: JSON.stringify({ units }) })
+}
+
+export function deleteMe(): Promise<void> {
+  return request('/api/me', { method: 'DELETE' })
+}
+
+export function syncStrava(): Promise<SyncResult> {
+  return request('/api/strava/sync', { method: 'POST' })
+}
+
+export function getActivities(days = 84): Promise<Activity[]> {
+  return request(`/api/activities?days=${days}`)
+}
+
+export function createPlan(body: PlanCreateRequest): Promise<PlanDisplay> {
+  return request('/api/plans', { method: 'POST', body: JSON.stringify(body) })
+}
+
+export async function getActivePlan(): Promise<PlanDisplay | null> {
+  try {
+    return await request<PlanDisplay>('/api/plans/active')
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return null
+    throw err
+  }
+}
+
+export function getPlan(id: number): Promise<PlanDisplay> {
+  return request(`/api/plans/${id}`)
+}
+
+export function deletePlan(id: number): Promise<void> {
+  return request(`/api/plans/${id}`, { method: 'DELETE' })
+}
+
+async function downloadFile(path: string): Promise<void> {
+  const token = getToken()
+  const headers: Record<string, string> = {}
+  if (token) headers.Authorization = `Bearer ${token}`
+
+  const res = await fetch(`${API_URL}${path}`, { headers })
+
+  if (res.status === 401) {
+    clearToken()
+    window.location.assign('/login')
+    throw new ApiError(401, 'Not signed in')
+  }
+  if (!res.ok) throw new ApiError(res.status, `Download failed: ${res.status}`)
+
+  const match = (res.headers.get('content-disposition') ?? '').match(/filename="([^"]+)"/)
+  const blob = await res.blob()
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = match ? match[1] : 'download'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
+
+export function downloadWorkoutFit(id: number): Promise<void> {
+  return downloadFile(`/api/workouts/${id}/export.fit`)
+}
+
+export function downloadWorkoutTcx(id: number): Promise<void> {
+  return downloadFile(`/api/workouts/${id}/export.tcx`)
+}
+
+export function downloadPlanZip(planId: number): Promise<void> {
+  return downloadFile(`/api/plans/${planId}/export.zip`)
+}
