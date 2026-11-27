@@ -14,6 +14,7 @@ dependencies = [
   "cryptography>=42",
   "alembic>=1.13",
   "fit-tool>=0.9.13",
+  "garminconnect>=0.3.0",
 ]
 
 [project.optional-dependencies]

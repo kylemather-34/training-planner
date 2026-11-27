@@ -20,6 +20,7 @@ from app.engine.adaptation import WorkoutOutcome, decide_adaptation
 from app.engine.fitness import estimate_fitness
 from app.engine.matching import MatchableActivity, MatchableWorkout, match_workouts
 from app.engine.models import GoalDistance
+from app.garmin_sync import push_workouts, unschedule_workouts
 from app.plans import build_workout_rows
 from app.sync import to_engine_activities
 
@@ -64,6 +65,7 @@ def _match_and_update_statuses(
 
 def _regenerate_future_weeks(
     db: Session,
+    user: User,
     plan: PlanRow,
     workouts: list[PlannedWorkout],
     activities: list[EngineActivity],
@@ -95,17 +97,25 @@ def _regenerate_future_weeks(
     except PlanError:
         return False  # too close to the race to restructure further
 
+    if user.garmin is not None:
+        unschedule_workouts(db, user, future)  # best-effort; local rows are deleted regardless
     for w in future:
         db.delete(w)
     db.flush()
-    for row in build_workout_rows(plan.id, new_plan.weeks, week_index_offset=keep_weeks):
+
+    new_rows = build_workout_rows(plan.id, new_plan.weeks, week_index_offset=keep_weeks)
+    for row in new_rows:
         db.add(row)
+    db.flush()
 
     plan.vdot = round(new_plan.vdot, 1)
     plan.vdot_source = new_plan.vdot_source
     plan.paces = jsonable_encoder(new_plan.paces)
     plan.predicted_race_time_s = new_plan.predicted_race_time_s
     plan.warnings = new_plan.warnings
+
+    if user.garmin is not None:
+        push_workouts(db, user, new_rows)
     return True
 
 
@@ -140,7 +150,7 @@ def run_adaptive_update(
 
     regenerated = False
     if decision.should_regenerate:
-        regenerated = _regenerate_future_weeks(db, plan, workouts, engine_activities, today)
+        regenerated = _regenerate_future_weeks(db, user, plan, workouts, engine_activities, today)
 
     db.commit()
     return AdaptationResult(

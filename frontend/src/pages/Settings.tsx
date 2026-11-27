@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { GarminConnect } from '../components/GarminConnect'
 import { Loading } from '../components/Loading'
 import { NavBar } from '../components/NavBar'
 import { WarningBanner } from '../components/WarningBanner'
@@ -130,6 +131,8 @@ export function SettingsPage() {
           {error}
         </p>
       )}
+
+      <GarminConnect connected={me.garmin_connected} onChanged={load} />
 
       <section className="settings-section settings-danger">
         <h2>Disconnect</h2>

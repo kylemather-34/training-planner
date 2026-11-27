@@ -1,6 +1,8 @@
 import { clearToken, getToken } from './auth'
 import type {
   Activity,
+  GarminConnectResult,
+  GarminPushResult,
   Me,
   PlanCreateRequest,
   PlanDisplay,
@@ -128,4 +130,26 @@ export function downloadWorkoutTcx(id: number): Promise<void> {
 
 export function downloadPlanZip(planId: number): Promise<void> {
   return downloadFile(`/api/plans/${planId}/export.zip`)
+}
+
+export function connectGarmin(email: string, password: string): Promise<GarminConnectResult> {
+  return request('/api/garmin/connect', { method: 'POST', body: JSON.stringify({ email, password }) })
+}
+
+export function completeGarminMfa(
+  stateToken: string,
+  mfaCode: string,
+): Promise<GarminConnectResult> {
+  return request('/api/garmin/connect/mfa', {
+    method: 'POST',
+    body: JSON.stringify({ state_token: stateToken, mfa_code: mfaCode }),
+  })
+}
+
+export function disconnectGarmin(): Promise<void> {
+  return request('/api/garmin', { method: 'DELETE' })
+}
+
+export function syncGarminPlan(): Promise<GarminPushResult> {
+  return request('/api/garmin/sync-plan', { method: 'POST' })
 }

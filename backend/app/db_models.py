@@ -1,6 +1,6 @@
 import datetime as dt
 
-from sqlalchemy import JSON, BigInteger, Boolean, Float, ForeignKey, Integer, String
+from sqlalchemy import JSON, BigInteger, Boolean, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -17,6 +17,9 @@ class User(Base):
     last_synced_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # epoch seconds
 
     token: Mapped["StravaToken | None"] = relationship(
+        back_populates="user", cascade="all, delete-orphan", uselist=False
+    )
+    garmin: Mapped["GarminCredential | None"] = relationship(
         back_populates="user", cascade="all, delete-orphan", uselist=False
     )
     activities: Mapped[list["StoredActivity"]] = relationship(
@@ -36,6 +39,24 @@ class StravaToken(Base):
     scope: Mapped[str] = mapped_column(String(200), default="")
 
     user: Mapped[User] = relationship(back_populates="token")
+
+
+class GarminCredential(Base):
+    """Garmin Connect session, encrypted at rest (see app/security.py).
+
+    Unlike Strava, Garmin has no public OAuth program for third-party apps - this is a
+    session established via the unofficial `garminconnect` library, which emulates
+    Garmin's own mobile app using the user's actual Garmin username/password. See
+    app/garmin_client.py.
+    """
+
+    __tablename__ = "garmin_credentials"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    session_enc: Mapped[str] = mapped_column(Text)  # encrypted client.dumps() token JSON
+    connected_at: Mapped[dt.datetime] = mapped_column(default=lambda: dt.datetime.now(dt.UTC))
+
+    user: Mapped[User] = relationship(back_populates="garmin")
 
 
 class StoredActivity(Base):
@@ -106,5 +127,10 @@ class PlannedWorkout(Base):
     matched_activity_id: Mapped[int | None] = mapped_column(
         ForeignKey("activities.id"), nullable=True
     )
+    # Set once this workout has been pushed to Garmin Connect (see app/garmin_sync.py),
+    # so a later push can update it in place and a deleted/regenerated workout can be
+    # unscheduled there too, instead of leaving orphaned duplicates on the user's account.
+    garmin_workout_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    garmin_schedule_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
 
     plan: Mapped[Plan] = relationship(back_populates="workouts")

@@ -13,8 +13,8 @@ export default defineConfig({
         name: 'RunPlanner',
         short_name: 'RunPlanner',
         description: 'Adaptive running training plans built from your Strava history.',
-        theme_color: '#1b4332',
-        background_color: '#f6f5f1',
+        theme_color: '#ff5a36',
+        background_color: '#0b0b0d',
         display: 'standalone',
         start_url: '/',
         icons: [

@@ -82,6 +82,13 @@ export function OnboardingPage() {
           {result.weeks.length} weeks to your {GOALS.find((g) => g.value === result.goal)?.label}.
         </p>
         <WarningBanner warnings={result.warnings} />
+        {result.garmin_push && (
+          <p className="subtitle">
+            {result.garmin_push.failed > 0
+              ? `Pushed ${result.garmin_push.pushed} workouts to Garmin (${result.garmin_push.failed} failed).`
+              : `Pushed ${result.garmin_push.pushed} workouts to Garmin - check your watch.`}
+          </p>
+        )}
         <button className="btn btn-primary" onClick={() => navigate('/')}>
           View your plan
         </button>

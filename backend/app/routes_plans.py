@@ -10,6 +10,7 @@ from app.db_models import StoredActivity, User
 from app.deps import current_user
 from app.engine import PlanError, PlanRequest, RaceResult, generate_plan
 from app.engine.models import Units
+from app.garmin_sync import push_workouts
 from app.plans import get_owned_plan, plan_to_display, save_plan
 from app.schemas import PlanCreateRequest
 from app.sync import to_engine_activities
@@ -40,7 +41,15 @@ def create_plan(
         raise HTTPException(status_code=422, detail=str(e)) from e
 
     row = save_plan(db, user, plan, req)
-    return plan_to_display(db, row, Units(user.units))
+    display = plan_to_display(db, row, Units(user.units))
+    if user.garmin is not None:
+        push = push_workouts(db, user, row.workouts)
+        display["garmin_push"] = {
+            "pushed": push.pushed,
+            "failed": push.failed,
+            "errors": push.errors,
+        }
+    return display
 
 
 @router.get("/active")

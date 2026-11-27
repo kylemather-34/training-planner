@@ -24,6 +24,7 @@ class MeOut(BaseModel):
     units: Units
     last_synced_at: int | None
     activity_count: int
+    garmin_connected: bool
 
 
 class MeUpdate(BaseModel):
@@ -65,6 +66,7 @@ def _me(db: Session, user: User) -> MeOut:
         units=Units(user.units),
         last_synced_at=user.last_synced_at,
         activity_count=count or 0,
+        garmin_connected=user.garmin is not None,
     )
 
 

@@ -11,6 +11,7 @@ export interface Me {
   units: Units
   last_synced_at: number | null
   activity_count: number
+  garmin_connected: boolean
 }
 
 export interface Activity {
@@ -100,6 +101,17 @@ export interface PaceZonesDisplay {
   repetition: string
 }
 
+export interface GarminConnectResult {
+  status: 'connected' | 'mfa_required'
+  state_token: string | null
+}
+
+export interface GarminPushResult {
+  pushed: number
+  failed: number
+  errors: string[]
+}
+
 export interface PlanDisplay {
   id: number
   goal: GoalDistance
@@ -120,4 +132,5 @@ export interface PlanDisplay {
   status: 'active' | 'archived'
   created_at: string
   weeks: WeekDisplay[]
+  garmin_push?: GarminPushResult
 }

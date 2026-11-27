@@ -1,4 +1,5 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { IosInstallHint } from './components/IosInstallHint'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { AuthCallbackPage } from './pages/AuthCallback'
 import { LoginPage } from './pages/Login'
@@ -10,6 +11,7 @@ import { WorkoutDetailPage } from './pages/WorkoutDetail'
 export default function App() {
   return (
     <BrowserRouter>
+      <IosInstallHint />
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/auth/callback" element={<AuthCallbackPage />} />

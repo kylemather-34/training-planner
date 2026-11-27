@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     secret_key: str = DEFAULT_SECRET
     strava_client_id: str = ""
     strava_client_secret: str = ""
+    # Shared secret for the one-time webhook subscription handshake (see routes_webhook.py).
+    # Not security-critical the way SECRET_KEY is - Strava doesn't sign webhook deliveries,
+    # only this initial subscribe handshake - but override it in prod for good measure.
+    strava_webhook_verify_token: str = "runplanner-dev-verify-token"
 
     @field_validator("database_url")
     @classmethod

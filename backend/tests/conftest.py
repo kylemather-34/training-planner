@@ -1,14 +1,19 @@
+import json
 import time
 from urllib.parse import parse_qsl
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from garminconnect import GarminConnectAuthenticationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app import db_models  # noqa: F401
+from app import (
+    db_models,  # noqa: F401
+    garmin_client,
+)
 from app.config import settings
 from app.db import Base, get_db
 from app.main import app
@@ -54,6 +59,87 @@ class FakeStrava:
         return httpx.Response(404)
 
 
+class FakeGarminAccount:
+    """A simulated Garmin Connect account, keyed by email in FakeGarminClient.accounts."""
+
+    def __init__(self, email: str, password: str, require_mfa: bool = False):
+        self.email = email
+        self.password = password
+        self.require_mfa = require_mfa
+        self.mfa_code = "123456"
+        self.workouts: dict[str, dict] = {}
+        self.schedules: dict[str, tuple[str, str]] = {}
+        self._next_workout_id = 1
+        self._next_schedule_id = 1
+
+
+class FakeGarminClient:
+    """Stands in for garminconnect.Garmin - no mock transport exists for the real
+    library's curl_cffi-based HTTP layer, so we fake at the class level instead."""
+
+    accounts: dict[str, FakeGarminAccount] = {}
+
+    def __init__(self, email=None, password=None, return_on_mfa=False, **kw):
+        self.email = email
+        self.password = password
+        self.account: FakeGarminAccount | None = None
+        self.client = self  # mirrors the real Garmin().client.dumps() path
+
+    def login(self, tokenstore: str | None = None):
+        if tokenstore:
+            account = self.accounts.get(json.loads(tokenstore)["email"])
+            if account is None:
+                raise GarminConnectAuthenticationError("unknown session")
+            self.account = account
+            return None, None
+        account = self.accounts.get(self.email)
+        if account is None or account.password != self.password:
+            raise GarminConnectAuthenticationError("bad credentials")
+        if account.require_mfa:
+            return "needs_mfa", {"email": self.email}
+        self.account = account
+        return None, None
+
+    def resume_login(self, client_state: dict, mfa_code: str):
+        account = self.accounts.get(client_state["email"])
+        if account is None or mfa_code != account.mfa_code:
+            raise GarminConnectAuthenticationError("bad mfa code")
+        self.account = account
+        return None, None
+
+    def dumps(self) -> str:
+        return json.dumps({"email": self.account.email})
+
+    def upload_workout(self, workout_json: dict) -> dict:
+        workout_id = str(self.account._next_workout_id)
+        self.account._next_workout_id += 1
+        self.account.workouts[workout_id] = workout_json
+        return {"workoutId": int(workout_id)}
+
+    def update_workout(self, workout_id, workout_json: dict) -> dict:
+        self.account.workouts[str(workout_id)] = workout_json
+        return {"workoutId": int(workout_id)}
+
+    def schedule_workout(self, workout_id, date_str: str) -> dict:
+        schedule_id = str(self.account._next_schedule_id)
+        self.account._next_schedule_id += 1
+        self.account.schedules[schedule_id] = (str(workout_id), date_str)
+        return {"workoutScheduleId": int(schedule_id)}
+
+    def unschedule_workout(self, scheduled_workout_id) -> None:
+        self.account.schedules.pop(str(scheduled_workout_id), None)
+
+    def delete_workout(self, workout_id) -> None:
+        self.account.workouts.pop(str(workout_id), None)
+
+
+@pytest.fixture
+def fake_garmin(monkeypatch):
+    FakeGarminClient.accounts = {}
+    monkeypatch.setattr(garmin_client, "_garmin_class", FakeGarminClient)
+    return FakeGarminClient
+
+
 def run(id_, date, km, minutes, **kw):
     return {
         "id": id_,
@@ -72,12 +158,16 @@ def fake():
 
 
 @pytest.fixture
-def db_session():
+def db_session(monkeypatch):
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
     Base.metadata.create_all(engine)
     maker = sessionmaker(engine, expire_on_commit=False)
+    # Code that opens its own session (e.g. webhook background tasks) can't use the
+    # get_db override below, since that only applies to FastAPI's request DI. Point the
+    # app's session factory at this same in-memory engine so it sees the same data.
+    monkeypatch.setattr("app.db.SessionLocal", maker)
     with maker() as s:
         yield s
 

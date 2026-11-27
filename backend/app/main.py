@@ -11,8 +11,10 @@ from app.engine import Activity, PlanError, PlanRequest, RaceResult, generate_pl
 from app.engine.units import format_duration, format_pace
 from app.routes_auth import router as auth_router
 from app.routes_export import router as export_router
+from app.routes_garmin import router as garmin_router
 from app.routes_me import router as me_router
 from app.routes_plans import router as plans_router
+from app.routes_webhook import router as webhook_router
 from app.schemas import PlanPreviewRequest
 
 
@@ -37,6 +39,8 @@ app.include_router(auth_router)
 app.include_router(me_router)
 app.include_router(plans_router)
 app.include_router(export_router)
+app.include_router(webhook_router)
+app.include_router(garmin_router)
 
 
 @app.get("/health")
