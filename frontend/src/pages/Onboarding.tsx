@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Loading } from '../components/Loading'
+import { OnboardingTutorial } from '../components/OnboardingTutorial'
 import { WarningBanner } from '../components/WarningBanner'
 import { ApiError, createPlan, getMe, syncStrava, updateMe } from '../lib/api'
 import { distanceToMeters, parseDuration } from '../lib/units'
@@ -19,6 +20,7 @@ const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satur
 export function OnboardingPage() {
   const navigate = useNavigate()
   const [loadingMe, setLoadingMe] = useState(true)
+  const [showTutorial, setShowTutorial] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<PlanDisplay | null>(null)
@@ -40,6 +42,10 @@ export function OnboardingPage() {
   }, [])
 
   if (loadingMe) return <Loading />
+
+  if (showTutorial) {
+    return <OnboardingTutorial onContinue={() => setShowTutorial(false)} />
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
