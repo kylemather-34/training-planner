@@ -4,6 +4,7 @@ import pytest
 
 from app.engine import Activity, GoalDistance, PlanError, PlanRequest, RaceResult, generate_plan
 from app.engine.models import GOAL_METERS, Phase, WorkoutType
+from app.engine.units import METERS_PER_MILE
 
 TODAY = dt.date(2026, 11, 27)  # a Friday
 
@@ -189,3 +190,19 @@ def test_run_days_count_outside_3_to_6_is_rejected():
 def test_duplicate_run_days_are_rejected():
     with pytest.raises(PlanError):
         make(run_days=[0, 0, 2, 4])
+
+
+def test_easy_runs_never_drop_below_two_and_a_half_miles():
+    """The pre-race shakeout jog is deliberately short by design and is exempt -
+    every other easy run must hold the floor regardless of goal distance."""
+    min_m = 2.5 * METERS_PER_MILE
+    for goal in GoalDistance:
+        plan = make(goal=goal, race=dt.date(2027, 6, 1))
+        easy_runs = [
+            x
+            for wk in plan.weeks
+            for x in wk.workouts
+            if x.type == WorkoutType.EASY and "Shakeout" not in x.title
+        ]
+        assert easy_runs
+        assert min(x.distance_m for x in easy_runs) >= min_m - 1

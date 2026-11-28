@@ -28,6 +28,7 @@ from .periodization import (
     phase_layout,
     weekly_volumes,
 )
+from .units import METERS_PER_MILE
 
 QUALITY_COUNT = {3: 1, 4: 1, 5: 2, 6: 2}
 
@@ -63,7 +64,10 @@ TEMPO_MAX_MIN = {
 # as a midweek workout. Scale the cap by goal time, not just goal distance.
 TEMPO_RACE_TIME_FRACTION = 0.65
 INTERVAL_LADDER = [(6, 400), (5, 600), (6, 800), (5, 1000), (4, 1200), (3, 1600)]
-MIN_EASY_M = 3000.0
+# Keep every easy run at least 2.5mi regardless of goal distance or units - below
+# this a run stops being a meaningful aerobic session, whatever share of weekly
+# volume is left over after the long run and quality work.
+MIN_EASY_M = 2.5 * METERS_PER_MILE
 AMBITIOUS_RATIO = 0.93  # goal this much faster than predicted triggers a warning
 
 
@@ -172,8 +176,8 @@ def _race_week(ctx: _Ctx, week_start: dt.date, peak_km: float) -> list[Workout]:
     if len(req.run_days) >= 4 and race_idx - 4 >= 0:
         out.append(w.sharpener(on(race_idx - 4), ctx.goal_pace, z))
     if race_idx - 2 >= 0:
-        km = min(7.0, max(3.0, 0.12 * peak_km))
-        out.append(w.easy_run(on(race_idx - 2), w.round_to(km * 1000), z))
+        m = min(7000.0, max(MIN_EASY_M, 120.0 * peak_km))
+        out.append(w.easy_run(on(race_idx - 2), w.round_to(m), z))
     if race_idx - 1 >= 0:
         out.append(w.easy_run(on(race_idx - 1), 3000, z, "Shakeout run"))
     out.append(w.race(req.race_date, ctx.race_m, ctx.goal_pace))
