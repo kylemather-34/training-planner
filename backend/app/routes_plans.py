@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.adaptive import run_adaptive_update
+from app.adaptive import AdaptationResult, run_adaptive_update
 from app.db import get_db
 from app.db_models import Plan as PlanRow
 from app.db_models import StoredActivity, User
@@ -31,6 +31,18 @@ workout_router = APIRouter(prefix="/api/workouts", tags=["plans"])
 
 class WorkoutStatusUpdate(BaseModel):
     status: Literal["planned", "completed", "missed"]
+
+
+def _adaptation_result_dict(adaptation: AdaptationResult | None) -> dict:
+    if adaptation is None:
+        return {
+            "matched": 0,
+            "missed": 0,
+            "regenerated": False,
+            "reasons": [],
+            "completion_rate": None,
+        }
+    return asdict(adaptation)
 
 
 @workout_router.patch("/{workout_id}")
@@ -131,11 +143,15 @@ def log_time_trial(
         )
     )
     db.commit()
-    adaptation = run_adaptive_update(db, user)
-    return asdict(adaptation) if adaptation else {
-        "matched": 0,
-        "missed": 0,
-        "regenerated": False,
-        "reasons": [],
-        "completion_rate": None,
-    }
+    return _adaptation_result_dict(run_adaptive_update(db, user))
+
+
+@router.post("/regenerate")
+def regenerate_plan(user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
+    """Rebuilds future weeks with the current planning logic right now, instead of
+    waiting for the usual completion/VDOT-drop triggers - e.g. after a planning fix
+    ships. Past weeks are never touched."""
+    adaptation = run_adaptive_update(db, user, force=True)
+    if adaptation is None:
+        raise HTTPException(status_code=404, detail="No active plan")
+    return _adaptation_result_dict(adaptation)

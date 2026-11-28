@@ -206,6 +206,43 @@ def test_no_changes_needed_when_on_track_and_fitness_stable(db_session):
     assert future_ids_after == future_ids_before
 
 
+def test_force_regenerates_even_when_nothing_would_normally_trigger_it(db_session):
+    """force=True is for a user-requested refresh (e.g. after a planning fix ships),
+    not just the automatic completion/VDOT triggers."""
+    user = _make_user(db_session)
+    plan = _build_plan(db_session, user, weeks_out=10, vdot=33.0, vdot_source="default")
+    today = FIXED_TODAY + dt.timedelta(weeks=4)
+    pivot = today - dt.timedelta(days=today.weekday()) + dt.timedelta(weeks=1)
+
+    workouts = _workouts(db_session, plan.id)
+    for w in workouts:
+        if w.date < today:
+            w.status = "completed"
+    db_session.commit()
+    past_ids_before = {w.id for w in workouts if w.date < pivot}
+
+    # with everything on track and fitness stable, nothing would normally regenerate
+    unforced = run_adaptive_update(db_session, user, today=today)
+    assert unforced.regenerated is False
+
+    result = run_adaptive_update(db_session, user, today=today, force=True)
+
+    assert result.regenerated is True
+    assert any("latest planning logic" in r for r in result.reasons)
+    past_ids_after = {w.id for w in _workouts(db_session, plan.id) if w.date < pivot}
+    assert past_ids_after == past_ids_before  # past weeks are never touched, forced or not
+
+
+def test_force_near_race_day_still_leaves_the_taper_alone(db_session):
+    user = _make_user(db_session)
+    plan = _build_plan(db_session, user, weeks_out=10)
+    today = plan.race_date - dt.timedelta(days=2)
+
+    result = run_adaptive_update(db_session, user, today=today, force=True)
+    assert result.regenerated is False
+    assert any("Too close to the race" in r for r in result.reasons)
+
+
 def test_regeneration_is_skipped_when_race_is_imminent(db_session):
     user = _make_user(db_session)
     plan = _build_plan(db_session, user, weeks_out=10)

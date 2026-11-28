@@ -103,6 +103,10 @@ export function deletePlan(id: number): Promise<void> {
   return request(`/api/plans/${id}`, { method: 'DELETE' })
 }
 
+export function regeneratePlan(): Promise<PlanUpdate> {
+  return request('/api/plans/regenerate', { method: 'POST' })
+}
+
 export function logTimeTrial(
   distanceM: number,
   timeS: number,

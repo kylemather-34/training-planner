@@ -120,9 +120,14 @@ def _regenerate_future_weeks(
 
 
 def run_adaptive_update(
-    db: Session, user: User, today: dt.date | None = None
+    db: Session, user: User, today: dt.date | None = None, force: bool = False
 ) -> AdaptationResult | None:
-    """Call after a Strava sync. Returns None if the user has no active plan."""
+    """Call after a Strava sync. Returns None if the user has no active plan.
+
+    `force` regenerates future weeks with the current planning logic regardless of the
+    usual completion/VDOT triggers - for a user-requested refresh (e.g. after a planning
+    bug fix ships) rather than an automatic adaptation. Past weeks are still never
+    touched either way."""
     today = today or dt.date.today()
     plan = db.scalar(
         select(PlanRow).where(PlanRow.user_id == user.id, PlanRow.status == "active")
@@ -149,14 +154,22 @@ def run_adaptive_update(
     decision = decide_adaptation(history, today, plan.vdot, new_vdot)
 
     regenerated = False
-    if decision.should_regenerate:
+    if decision.should_regenerate or force:
         regenerated = _regenerate_future_weeks(db, user, plan, workouts, engine_activities, today)
 
     db.commit()
+    reasons = decision.reasons
+    if force:
+        reasons = [
+            *reasons,
+            "Future weeks rebuilt with the latest planning logic."
+            if regenerated
+            else "Too close to the race to rebuild further - the taper/race week is unchanged.",
+        ]
     return AdaptationResult(
         matched=matched,
         missed=missed,
         regenerated=regenerated,
-        reasons=decision.reasons,
+        reasons=reasons,
         completion_rate=decision.completion_rate,
     )

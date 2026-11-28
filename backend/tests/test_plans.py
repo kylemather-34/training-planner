@@ -144,3 +144,21 @@ def test_mark_workout_for_another_user_is_404(client, fake, db_session):
 
     r = client.patch(f"/api/workouts/{workout_id}", json={"status": "completed"}, headers=h2)
     assert r.status_code == 404
+
+
+def test_regenerate_without_an_active_plan_is_404(client, fake):
+    h = _signed_in(client, fake)
+    assert client.post("/api/plans/regenerate", headers=h).status_code == 404
+
+
+def test_regenerate_rebuilds_future_weeks_on_demand(client, fake, db_session):
+    h = _signed_in(client, fake)
+    plan = client.post("/api/plans", json=_body(race_date="2027-09-01"), headers=h).json()
+    assert len(plan["weeks"]) > 1  # sanity: there's at least one future week to rebuild
+
+    r = client.post("/api/plans/regenerate", headers=h)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["regenerated"] is True
+    assert any("latest planning logic" in reason for reason in body["reasons"])
+    assert db_session.get(PlanRow, plan["id"]) is not None  # the plan itself is untouched

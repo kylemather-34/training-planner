@@ -4,7 +4,7 @@ import { LogTimeTrial } from '../components/LogTimeTrial'
 import { Loading } from '../components/Loading'
 import { NavBar } from '../components/NavBar'
 import { WarningBanner } from '../components/WarningBanner'
-import { ApiError, deletePlan, downloadPlanZip, getActivePlan } from '../lib/api'
+import { ApiError, deletePlan, downloadPlanZip, getActivePlan, regeneratePlan } from '../lib/api'
 import type { PlanDisplay, WorkoutStatus } from '../lib/types'
 
 const GOAL_LABEL: Record<string, string> = {
@@ -29,6 +29,8 @@ export function PlanCalendarPage() {
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
   const [cancelling, setCancelling] = useState(false)
+  const [regenerating, setRegenerating] = useState(false)
+  const [regenerateError, setRegenerateError] = useState<string | null>(null)
   const [updateReasons, setUpdateReasons] = useState<string[]>([])
 
   function load() {
@@ -48,6 +50,20 @@ export function PlanCalendarPage() {
       setExportError(err instanceof ApiError ? err.message : 'Could not export your plan.')
     } finally {
       setExporting(false)
+    }
+  }
+
+  async function handleRegenerate() {
+    setRegenerating(true)
+    setRegenerateError(null)
+    try {
+      const update = await regeneratePlan()
+      setUpdateReasons(update.reasons)
+      load()
+    } catch (err) {
+      setRegenerateError(err instanceof ApiError ? err.message : 'Could not rebuild your plan.')
+    } finally {
+      setRegenerating(false)
     }
   }
 
@@ -101,10 +117,18 @@ export function PlanCalendarPage() {
               load()
             }}
           />
+          <button className="btn btn-secondary" disabled={regenerating} onClick={handleRegenerate}>
+            {regenerating ? 'Rebuilding…' : 'Rebuild with latest updates'}
+          </button>
         </div>
         {exportError && (
           <p className="error-message" role="alert">
             {exportError}
+          </p>
+        )}
+        {regenerateError && (
+          <p className="error-message" role="alert">
+            {regenerateError}
           </p>
         )}
         {updateReasons.length > 0 && (
