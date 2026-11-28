@@ -51,6 +51,11 @@ export function SettingsPage() {
     }
   }
 
+  function handleLogout() {
+    clearToken()
+    navigate('/login')
+  }
+
   async function handleDisconnect() {
     if (!confirm('Disconnect Strava and delete all your RunPlanner data? This cannot be undone.')) {
       return
@@ -83,6 +88,9 @@ export function SettingsPage() {
             ? ` · last synced ${new Date(me.last_synced_at * 1000).toLocaleString()}`
             : ''}
         </p>
+        <button className="btn btn-secondary" onClick={handleLogout}>
+          Log out
+        </button>
       </section>
 
       <section className="settings-section">

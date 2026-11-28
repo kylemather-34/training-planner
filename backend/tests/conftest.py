@@ -6,7 +6,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from garminconnect import GarminConnectAuthenticationError
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -162,6 +162,10 @@ def db_session(monkeypatch):
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
+    # SQLite ignores foreign keys unless told otherwise, unlike Postgres in production -
+    # without this, a missing cascade (e.g. a model with no path back to User) looks fine
+    # in tests and then fails for real users once deployed.
+    event.listen(engine, "connect", lambda conn, _: conn.execute("PRAGMA foreign_keys=ON"))
     Base.metadata.create_all(engine)
     maker = sessionmaker(engine, expire_on_commit=False)
     # Code that opens its own session (e.g. webhook background tasks) can't use the

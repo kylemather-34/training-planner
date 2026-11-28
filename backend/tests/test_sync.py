@@ -124,3 +124,22 @@ def test_delete_me_deauthorizes_and_erases_data(client, fake, db_session):
     assert db_session.scalars(select(StoredActivity)).all() == []
     assert db_session.scalars(select(StravaToken)).all() == []
     assert client.get("/api/me", headers=h).status_code == 401
+
+
+def test_delete_me_with_a_saved_plan_does_not_violate_foreign_keys(client, fake, db_session):
+    """Regression: Plan/PlannedWorkout rows reference the user, but had no cascade path
+    from User, so Postgres rejected the delete for anyone who'd ever made a plan."""
+    from app.db_models import Plan, PlannedWorkout, User
+
+    h = _setup(client, fake, [run(1, "2026-11-20", 10, 50)])
+    plan = client.post(
+        "/api/plans",
+        json={"goal": "10k", "race_date": "2027-06-01", "days_per_week": 4, "long_run_day": 6},
+        headers=h,
+    ).json()
+    assert plan["id"]  # sanity check the plan was actually created
+
+    assert client.delete("/api/me", headers=h).status_code == 204
+    assert db_session.scalars(select(User)).all() == []
+    assert db_session.scalars(select(Plan)).all() == []
+    assert db_session.scalars(select(PlannedWorkout)).all() == []

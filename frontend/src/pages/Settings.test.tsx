@@ -1,7 +1,8 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { getToken, setToken } from '../lib/auth'
 import { SettingsPage } from './Settings'
 
 const ME = {
@@ -11,6 +12,7 @@ const ME = {
   units: 'km',
   last_synced_at: null,
   activity_count: 5,
+  garmin_connected: false,
 }
 
 function jsonResponse(body: unknown) {
@@ -96,5 +98,32 @@ describe('SettingsPage', () => {
 
     await screen.findByText('Synced 6 runs (0 new).')
     expect(screen.queryByText('Plan updated')).not.toBeInTheDocument()
+  })
+
+  it('logging out clears the session token and returns to login, without calling the API', async () => {
+    setToken('a-token')
+    const fetchMock = vi.fn((url: string) => {
+      if (url.endsWith('/api/me')) return Promise.resolve(jsonResponse(ME))
+      return Promise.resolve(new Response(null, { status: 404 }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <MemoryRouter initialEntries={['/settings']}>
+        <Routes>
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/login" element={<p>login screen</p>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    await screen.findByText('Kyle M')
+    await userEvent.click(screen.getByText('Log out'))
+
+    expect(await screen.findByText('login screen')).toBeInTheDocument()
+    expect(getToken()).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/api/me'), {
+      method: 'DELETE',
+    })
   })
 })

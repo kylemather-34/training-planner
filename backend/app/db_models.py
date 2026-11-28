@@ -25,6 +25,7 @@ class User(Base):
     activities: Mapped[list["StoredActivity"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    plans: Mapped[list["Plan"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
 
 class StravaToken(Base):
@@ -101,7 +102,7 @@ class Plan(Base):
         default=lambda: dt.datetime.now(dt.UTC)
     )
 
-    user: Mapped[User] = relationship()
+    user: Mapped[User] = relationship(back_populates="plans")
     workouts: Mapped[list["PlannedWorkout"]] = relationship(
         back_populates="plan", cascade="all, delete-orphan", order_by="PlannedWorkout.date"
     )
