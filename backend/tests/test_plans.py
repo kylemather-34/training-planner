@@ -1,3 +1,5 @@
+import datetime as dt
+
 from app.db_models import Plan as PlanRow
 from app.db_models import User
 from app.routes_auth import SESSION_TTL_S
@@ -143,6 +145,87 @@ def test_mark_workout_for_another_user_is_404(client, fake, db_session):
     h2 = {"Authorization": f"Bearer {token}"}
 
     r = client.patch(f"/api/workouts/{workout_id}", json={"status": "completed"}, headers=h2)
+    assert r.status_code == 404
+
+
+def test_move_workout_to_an_open_day_in_the_same_week(client, fake):
+    h = _signed_in(client, fake)
+    plan = client.post("/api/plans", json=_body(), headers=h).json()
+    week0 = plan["weeks"][0]["workouts"]  # sorted by date: Mon, Wed, Fri, Sun
+    friday = week0[2]
+    friday_date = dt.date.fromisoformat(friday["date"])
+    open_day = (friday_date + dt.timedelta(days=1)).isoformat()  # Saturday: no workout
+
+    r = client.patch(f"/api/workouts/{friday['id']}/date", json={"date": open_day}, headers=h)
+    assert r.status_code == 200
+    assert r.json()["date"] == open_day
+
+
+def test_moving_a_workout_onto_an_occupied_day_swaps_them(client, fake):
+    h = _signed_in(client, fake)
+    plan = client.post("/api/plans", json=_body(), headers=h).json()
+    week0 = plan["weeks"][0]["workouts"]
+    monday, wednesday = week0[0], week0[1]
+
+    r = client.patch(
+        f"/api/workouts/{wednesday['id']}/date", json={"date": monday["date"]}, headers=h
+    )
+    assert r.status_code == 200
+    assert r.json()["date"] == monday["date"]
+
+    refreshed = client.get(f"/api/plans/{plan['id']}", headers=h).json()
+    refreshed_week0 = refreshed["weeks"][0]["workouts"]
+    assert next(w for w in refreshed_week0 if w["id"] == monday["id"])["date"] == wednesday["date"]
+    assert next(w for w in refreshed_week0 if w["id"] == wednesday["id"])["date"] == monday["date"]
+
+
+def test_moving_a_workout_outside_its_week_is_rejected(client, fake):
+    h = _signed_in(client, fake)
+    plan = client.post("/api/plans", json=_body(), headers=h).json()
+    sunday = plan["weeks"][0]["workouts"][-1]
+    next_monday = (dt.date.fromisoformat(sunday["date"]) + dt.timedelta(days=1)).isoformat()
+
+    r = client.patch(f"/api/workouts/{sunday['id']}/date", json={"date": next_monday}, headers=h)
+    assert r.status_code == 422
+
+
+def test_moving_a_completed_workout_is_rejected(client, fake):
+    h = _signed_in(client, fake)
+    plan = client.post("/api/plans", json=_body(), headers=h).json()
+    week0 = plan["weeks"][0]["workouts"]
+    friday = week0[2]
+    open_day = (dt.date.fromisoformat(friday["date"]) + dt.timedelta(days=1)).isoformat()
+    client.patch(f"/api/workouts/{friday['id']}", json={"status": "completed"}, headers=h)
+
+    r = client.patch(f"/api/workouts/{friday['id']}/date", json={"date": open_day}, headers=h)
+    assert r.status_code == 422
+
+
+def test_moving_onto_a_completed_workouts_day_is_rejected(client, fake):
+    h = _signed_in(client, fake)
+    plan = client.post("/api/plans", json=_body(), headers=h).json()
+    week0 = plan["weeks"][0]["workouts"]
+    monday, friday = week0[0], week0[2]
+    client.patch(f"/api/workouts/{monday['id']}", json={"status": "completed"}, headers=h)
+
+    r = client.patch(f"/api/workouts/{friday['id']}/date", json={"date": monday["date"]}, headers=h)
+    assert r.status_code == 422
+
+
+def test_moving_a_workout_for_another_user_is_404(client, fake, db_session):
+    h1 = _signed_in(client, fake)
+    plan = client.post("/api/plans", json=_body(), headers=h1).json()
+    week0 = plan["weeks"][0]["workouts"]
+    workout_id = week0[2]["id"]
+    open_day = (dt.date.fromisoformat(week0[2]["date"]) + dt.timedelta(days=1)).isoformat()
+
+    other = User(strava_athlete_id=99)
+    db_session.add(other)
+    db_session.commit()
+    token = create_token("session", SESSION_TTL_S, sub=str(other.id))
+    h2 = {"Authorization": f"Bearer {token}"}
+
+    r = client.patch(f"/api/workouts/{workout_id}/date", json={"date": open_day}, headers=h2)
     assert r.status_code == 404
 
 

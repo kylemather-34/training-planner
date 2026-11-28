@@ -70,6 +70,25 @@ def push_workouts(db: Session, user: User, workouts: list[PlannedWorkout]) -> Ga
     return result
 
 
+def clear_schedule(db: Session, user: User, workouts: list[PlannedWorkout]) -> None:
+    """Cancels a workout's Garmin calendar entry without deleting the workout itself,
+    so a later push_workouts() call reschedules it at its (now updated) date instead
+    of leaving it on the old one."""
+    if user.garmin is None:
+        return
+    try:
+        client = get_client_for_user(db, user)
+    except GarminAuthError:
+        return
+    for workout in workouts:
+        if workout.garmin_schedule_id:
+            try:
+                client.unschedule_workout(workout.garmin_schedule_id)
+            except Exception:
+                pass
+            workout.garmin_schedule_id = None
+
+
 def unschedule_workouts(db: Session, user: User, workouts: list[PlannedWorkout]) -> None:
     """Best-effort cleanup for workouts being deleted/replaced (e.g. plan regeneration) -
     the local row is being removed regardless, so failures here are swallowed."""

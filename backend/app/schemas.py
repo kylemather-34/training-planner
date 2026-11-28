@@ -66,3 +66,7 @@ class TimeTrialIn(BaseModel):
     distance_m: float = Field(gt=0)
     time_s: float = Field(gt=0)
     date: dt.date | None = None  # defaults to today
+
+
+class WorkoutRescheduleIn(BaseModel):
+    date: dt.date

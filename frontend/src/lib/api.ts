@@ -128,6 +128,13 @@ export function updateWorkoutStatus(
   })
 }
 
+export function rescheduleWorkout(workoutId: number, date: string): Promise<WorkoutDisplay> {
+  return request(`/api/workouts/${workoutId}/date`, {
+    method: 'PATCH',
+    body: JSON.stringify({ date }),
+  })
+}
+
 export function getCalendarToken(): Promise<CalendarFeed | null> {
   return request('/api/me/calendar-token')
 }

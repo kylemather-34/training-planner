@@ -10,11 +10,11 @@ from sqlalchemy.orm import Session
 from app.adaptive import AdaptationResult, run_adaptive_update
 from app.db import get_db
 from app.db_models import Plan as PlanRow
-from app.db_models import StoredActivity, User
+from app.db_models import PlannedWorkout, StoredActivity, User
 from app.deps import current_user
 from app.engine import PlanError, PlanRequest, RaceResult, generate_plan
 from app.engine.models import Units
-from app.garmin_sync import push_workouts, unschedule_workouts
+from app.garmin_sync import clear_schedule, push_workouts, unschedule_workouts
 from app.plans import (
     get_owned_plan,
     get_owned_workout,
@@ -22,7 +22,7 @@ from app.plans import (
     save_plan,
     workout_to_display,
 )
-from app.schemas import PlanCreateRequest, TimeTrialIn
+from app.schemas import PlanCreateRequest, TimeTrialIn, WorkoutRescheduleIn
 from app.sync import to_engine_activities
 
 router = APIRouter(prefix="/api/plans", tags=["plans"])
@@ -59,6 +59,59 @@ def update_workout_status(
     workout.status = body.status
     workout.matched_activity_id = None
     db.commit()
+    return workout_to_display(workout, Units(user.units))
+
+
+@workout_router.patch("/{workout_id}/date")
+def reschedule_workout(
+    workout_id: int,
+    body: WorkoutRescheduleIn,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Moves a not-yet-done run to a different day within its own week - e.g. a
+    schedule conflict came up. Swaps with whatever's already on that day so no day
+    ends up doubled or empty; the week's structure and periodization are untouched."""
+    workout = get_owned_workout(db, user, workout_id)
+    if workout.status != "planned":
+        raise HTTPException(
+            status_code=422, detail="Only a run that hasn't happened yet can be moved."
+        )
+    new_date = body.date
+    if new_date < dt.date.today():
+        raise HTTPException(status_code=422, detail="Can't move a run into the past.")
+    week_start = workout.date - dt.timedelta(days=workout.date.weekday())
+    week_end = week_start + dt.timedelta(days=6)
+    if not (week_start <= new_date <= week_end):
+        raise HTTPException(
+            status_code=422, detail="Can only move a run within its current week."
+        )
+    if new_date == workout.date:
+        return workout_to_display(workout, Units(user.units))
+
+    swapped = db.scalar(
+        select(PlannedWorkout).where(
+            PlannedWorkout.plan_id == workout.plan_id, PlannedWorkout.date == new_date
+        )
+    )
+    if swapped is not None and swapped.status != "planned":
+        raise HTTPException(
+            status_code=422, detail="That day already has a completed or missed run."
+        )
+
+    old_date = workout.date
+    workout.date = new_date
+    moved = [workout]
+    if swapped is not None:
+        swapped.date = old_date
+        moved.append(swapped)
+    db.commit()
+
+    if user.garmin is not None:
+        clear_schedule(db, user, moved)
+        db.commit()
+        push_workouts(db, user, moved)
+
     return workout_to_display(workout, Units(user.units))
 
 
