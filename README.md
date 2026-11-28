@@ -1,16 +1,50 @@
 # RunPlanner
 
-A free, open-source running training planner: personalised plans built from your Strava
-history, adapted as you train. FastAPI backend, React PWA frontend.
+A free, open-source running training planner. Sign in with Strava, pick a race distance
+and date, and get a personalised week-by-week plan built from your real training
+history - paces, long runs, and weekly volume all derived from an estimated VDOT, not a
+generic template. The plan keeps adapting as you train: it matches synced runs against
+what was planned, eases back after a rough stretch, and raises paces after a strong
+effort, all on its own.
 
-## Status
-- [x] Plan engine (`backend/app/engine`)
-- [x] Strava sign-in and run import
-- [x] Saved plans + migrations
-- [x] React PWA
-- [x] .fit / .tcx workout export
-- [x] Adaptive re-planning
-- [x] Deployment
+It installs like a native app on your phone (PWA, no App Store), pushes workouts
+straight to a Garmin watch or exports `.fit`/`.tcx` files for any other device, and
+syncs to Apple/Google Calendar via a subscribable feed.
+
+## Features
+
+- **Strava sign-in** (OAuth) with real-time sync via Strava's webhooks - a finished run
+  shows up without opening the app - plus a manual "Sync runs now" fallback.
+- **Rule-based, deterministic plan engine** (`backend/app/engine`, no LLM): periodized
+  base/build/peak/taper phases, a VDOT fitness model for paces, a configurable long-run
+  target that ramps toward your goal independent of overall volume, and tempo/interval
+  sessions scaled to your actual goal time (not a fixed distance-based template).
+- **Choose your own running days** - pick any 3-6 days of the week; the long run lands
+  on the latest one.
+- **Adaptive re-planning**: after each sync, completed/missed workouts are matched
+  automatically, and future weeks regenerate (with the reasons shown to you) when
+  completion drops or fitness shifts - from a Strava race, a manually logged time trial,
+  or just consistent training.
+- **Installable PWA** with an iOS "Add to Home Screen" prompt (Safari has no native
+  install banner, so the app has to ask).
+- **Watch export**: `.fit`/`.tcx` download per workout or the whole plan as a zip, or
+  connect Garmin to push upcoming workouts automatically (unofficial integration - see
+  `app/garmin_client.py` for why there's no official alternative).
+- **Calendar sync**: a per-user `.ics` feed, subscribable from Apple Calendar, Google
+  Calendar, or anything else that supports "subscribe by URL".
+- Manual controls when you need them: mark a workout done by hand, log a time trial
+  mid-plan, or cancel a plan outright.
+
+## Stack
+
+- **Backend**: Python, FastAPI, SQLAlchemy 2.0 (sync) + Alembic migrations, Postgres
+  (Neon/Supabase in production, Postgres in Docker for local dev), Pydantic.
+- **Frontend**: React + TypeScript + Vite, `vite-plugin-pwa` for the installable PWA.
+- **Integrations**: Strava OAuth + webhooks for sync; `fit-tool` for `.fit` generation
+  and hand-written iCalendar/TCX for the rest; `garminconnect` (unofficial) for Garmin
+  push; Fernet (via `cryptography`) for encrypting stored tokens/credentials at rest.
+- **Deploy**: Render (API, Docker), Vercel or Cloudflare Pages (PWA), Neon or Supabase
+  (Postgres) - see "Deploy to production" below. No LLM calls anywhere in the app.
 
 ## Run the backend locally
 
@@ -173,3 +207,9 @@ restart.
 - Strava tokens are encrypted at rest with a key derived from `SECRET_KEY`. Changing
   `SECRET_KEY` signs everyone out and requires re-connecting Strava.
 - `DELETE /api/me` revokes access at Strava and erases all of a user's data.
+- Garmin has no public OAuth program for third-party apps, so Garmin push uses
+  `garminconnect`, an unofficial library that logs in with the user's actual Garmin
+  username/password and emulates their mobile app's traffic. Only the resulting session
+  is stored (encrypted, like Strava tokens) - never the password - but it's still a
+  materially different trust model than Strava's OAuth, worth knowing before connecting
+  an account or extending this further.
