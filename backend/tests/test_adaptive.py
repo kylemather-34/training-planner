@@ -18,8 +18,6 @@ def _build_plan(db_session, user, weeks_out=10, vdot=33.0, vdot_source="default"
         goal=GoalDistance.TEN_K,
         race_date=FIXED_TODAY + dt.timedelta(weeks=weeks_out),
         today=FIXED_TODAY,
-        days_per_week=4,
-        long_run_day=6,
     )
     engine_plan = generate_plan(req)
     row = PlanRow(
@@ -27,8 +25,7 @@ def _build_plan(db_session, user, weeks_out=10, vdot=33.0, vdot_source="default"
         goal=engine_plan.goal.value,
         race_date=engine_plan.race_date,
         start_date=engine_plan.start_date,
-        days_per_week=req.days_per_week,
-        long_run_day=req.long_run_day,
+        run_days=list(req.run_days),
         goal_time_s=req.goal_time_s,
         recent_race=None,
         vdot=vdot,

@@ -14,7 +14,7 @@ def _signed_in(client, fake, activities=None):
 
 
 def _body(**overrides):
-    body = {"goal": "10k", "race_date": "2027-03-01", "days_per_week": 4, "long_run_day": 6}
+    body = {"goal": "10k", "race_date": "2027-03-01", "run_days": [0, 2, 4, 6]}
     body.update(overrides)
     return body
 
@@ -92,3 +92,55 @@ def test_delete_plan(client, fake, db_session):
     assert client.delete(f"/api/plans/{plan['id']}", headers=h).status_code == 204
     assert client.get(f"/api/plans/{plan['id']}", headers=h).status_code == 404
     assert db_session.get(PlanRow, plan["id"]) is None
+
+
+def test_time_trial_is_recorded_as_a_race_and_can_raise_vdot(client, fake, db_session):
+    h = _signed_in(client, fake)
+    plan = client.post("/api/plans", json=_body(), headers=h).json()
+    old_vdot = plan["vdot"]
+
+    r = client.post(
+        "/api/plans/time-trial",
+        json={"distance_m": 5000, "time_s": 25 * 60, "date": "2026-11-20"},
+        headers=h,
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert "reasons" in body and "regenerated" in body
+
+    activities = client.get("/api/activities?days=365", headers=h).json()
+    assert any(a["is_race"] and a["source"] == "manual" for a in activities)
+    if body["regenerated"]:
+        new_plan = client.get("/api/plans/active", headers=h).json()
+        assert new_plan["vdot"] != old_vdot
+
+
+def test_mark_workout_completed_manually(client, fake):
+    h = _signed_in(client, fake)
+    plan = client.post("/api/plans", json=_body(), headers=h).json()
+    workout_id = plan["weeks"][0]["workouts"][0]["id"]
+
+    r = client.patch(f"/api/workouts/{workout_id}", json={"status": "completed"}, headers=h)
+    assert r.status_code == 200
+    assert r.json()["status"] == "completed"
+
+    refreshed = client.get("/api/plans/active", headers=h).json()
+    workout = next(
+        w for wk in refreshed["weeks"] for w in wk["workouts"] if w["id"] == workout_id
+    )
+    assert workout["status"] == "completed"
+
+
+def test_mark_workout_for_another_user_is_404(client, fake, db_session):
+    h1 = _signed_in(client, fake)
+    plan = client.post("/api/plans", json=_body(), headers=h1).json()
+    workout_id = plan["weeks"][0]["workouts"][0]["id"]
+
+    other = User(strava_athlete_id=99)
+    db_session.add(other)
+    db_session.commit()
+    token = create_token("session", SESSION_TTL_S, sub=str(other.id))
+    h2 = {"Authorization": f"Bearer {token}"}
+
+    r = client.patch(f"/api/workouts/{workout_id}", json={"status": "completed"}, headers=h2)
+    assert r.status_code == 404

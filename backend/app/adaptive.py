@@ -86,8 +86,8 @@ def _regenerate_future_weeks(
         goal=GoalDistance(plan.goal),
         race_date=plan.race_date,
         today=pivot,
-        days_per_week=plan.days_per_week,
-        long_run_day=plan.long_run_day,
+        run_days=tuple(plan.run_days),
+        long_run_target_m=plan.long_run_target_m,
         goal_time_s=plan.goal_time_s,
         recent_race=None,  # let current training/race history drive fitness, not a stale input
         activities=activities,

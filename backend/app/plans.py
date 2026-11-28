@@ -69,8 +69,8 @@ def save_plan(db: Session, user: User, plan: EnginePlan, req: PlanRequest) -> Pl
         goal=plan.goal.value,
         race_date=plan.race_date,
         start_date=plan.start_date,
-        days_per_week=req.days_per_week,
-        long_run_day=req.long_run_day,
+        run_days=list(req.run_days),
+        long_run_target_m=req.long_run_target_m,
         goal_time_s=req.goal_time_s,
         recent_race=asdict(req.recent_race) if req.recent_race else None,
         vdot=plan.vdot,
@@ -102,7 +102,7 @@ def _step_display(step: dict, units: Units) -> dict:
     return out
 
 
-def _workout_display(workout: PlannedWorkout, units: Units) -> dict:
+def workout_to_display(workout: PlannedWorkout, units: Units) -> dict:
     return {
         "id": workout.id,
         "date": workout.date,
@@ -133,7 +133,7 @@ def plan_to_display(db: Session, plan: PlanRow, units: Units) -> dict:
             workout.week_index,
             {"index": workout.week_index, "phase": workout.phase, "workouts": []},
         )
-        week["workouts"].append(_workout_display(workout, units))
+        week["workouts"].append(workout_to_display(workout, units))
 
     z = plan.paces
     return {
@@ -141,8 +141,8 @@ def plan_to_display(db: Session, plan: PlanRow, units: Units) -> dict:
         "goal": plan.goal,
         "race_date": plan.race_date,
         "start_date": plan.start_date,
-        "days_per_week": plan.days_per_week,
-        "long_run_day": plan.long_run_day,
+        "run_days": plan.run_days,
+        "long_run_target_m": plan.long_run_target_m,
         "goal_time_s": plan.goal_time_s,
         "goal_time": format_duration(plan.goal_time_s) if plan.goal_time_s else None,
         "recent_race": RaceResult(**plan.recent_race) if plan.recent_race else None,

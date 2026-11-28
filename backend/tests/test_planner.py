@@ -42,7 +42,8 @@ def test_weeks_start_on_monday_and_count_matches_calendar():
 @pytest.mark.parametrize("days", [3, 4, 5, 6])
 @pytest.mark.parametrize("long_day", [5, 6])
 def test_run_count_and_long_run_day(days, long_day):
-    plan = make(days_per_week=days, long_run_day=long_day)
+    run_days = list(range(long_day))[: days - 1] + [long_day]
+    plan = make(run_days=run_days)
     for wk in plan.weeks[:-1]:
         assert len(wk.workouts) == days
         longs = [x for x in wk.workouts if x.type == WorkoutType.LONG]
@@ -136,3 +137,55 @@ def test_no_history_still_produces_plan_with_warning():
     plan = make(activities=[])
     assert plan.vdot_source == "default" and plan.warnings
     assert len(plan.weeks) > 0
+
+
+def test_tempo_duration_scales_with_goal_time_not_just_distance():
+    """Regression: a fixed per-distance tempo cap could exceed the athlete's own goal
+    race duration for a slower runner - a 25-minute tempo is "essentially the race" for
+    someone racing a 5K in 26 minutes, not a reasonable midweek stimulus."""
+    plan = make(GoalDistance.FIVE_K, race=dt.date(2027, 1, 24), goal_time_s=26 * 60)
+    # WorkoutType.TEMPO also covers the race-week "sharpener", which has no Tempo step
+    tempos = [x for wk in plan.weeks for x in wk.workouts if x.title == "Tempo run"]
+    assert tempos
+    for workout in tempos:
+        tempo_step = next(s for s in workout.steps if getattr(s, "label", None) == "Tempo")
+        # generous rounding allowance; the point is it's nowhere near the full 26 minutes
+        assert tempo_step.duration_s / 60 <= 0.65 * 26 + 5
+
+
+def test_long_run_target_overrides_default_and_is_reached_at_peak():
+    target_m = 19300.0  # ~12 miles
+    plan = make(GoalDistance.HALF, race=dt.date(2027, 6, 1), long_run_target_m=target_m)
+    longs = [x for wk in plan.weeks for x in wk.workouts if x.type == WorkoutType.LONG]
+    peak = max(x.distance_m for x in longs)
+    assert target_m * 0.95 <= peak <= target_m * 1.05
+
+
+def test_half_marathon_default_long_run_reaches_near_target_at_peak():
+    """Regression: the long run used to be a fixed fraction of weekly volume, so if
+    volume never ramped far (a common case for recreational runners), the peak long run
+    fell well short of standard half-marathon norms (~12mi) even though nothing was
+    technically capping it that low."""
+    plan = make(GoalDistance.HALF, race=dt.date(2027, 6, 1))
+    longs = [x for wk in plan.weeks for x in wk.workouts if x.type == WorkoutType.LONG]
+    peak = max(x.distance_m for x in longs)
+    assert peak >= 20000  # ~12.4mi - not the ~7mi shortfall this fixes
+
+
+def test_arbitrary_run_days_are_honored_with_long_run_on_the_latest_day():
+    plan = make(run_days=[1, 3, 5])  # Tue, Thu, Sat
+    for wk in plan.weeks[:-1]:
+        weekdays = {x.date.weekday() for x in wk.workouts}
+        assert weekdays == {1, 3, 5}
+        long = next(x for x in wk.workouts if x.type == WorkoutType.LONG)
+        assert long.date.weekday() == 5
+
+
+def test_run_days_count_outside_3_to_6_is_rejected():
+    with pytest.raises(PlanError):
+        make(run_days=[0, 1])
+
+
+def test_duplicate_run_days_are_rejected():
+    with pytest.raises(PlanError):
+        make(run_days=[0, 0, 2, 4])

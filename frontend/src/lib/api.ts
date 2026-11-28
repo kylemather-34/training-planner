@@ -1,13 +1,18 @@
 import { clearToken, getToken } from './auth'
 import type {
   Activity,
+  CalendarFeed,
+  FitnessSnapshot,
   GarminConnectResult,
   GarminPushResult,
   Me,
   PlanCreateRequest,
   PlanDisplay,
+  PlanUpdate,
   SyncResult,
   Units,
+  WorkoutDisplay,
+  WorkoutStatus,
 } from './types'
 
 export const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
@@ -73,6 +78,10 @@ export function getActivities(days = 84): Promise<Activity[]> {
   return request(`/api/activities?days=${days}`)
 }
 
+export function getFitness(): Promise<FitnessSnapshot> {
+  return request('/api/me/fitness')
+}
+
 export function createPlan(body: PlanCreateRequest): Promise<PlanDisplay> {
   return request('/api/plans', { method: 'POST', body: JSON.stringify(body) })
 }
@@ -92,6 +101,35 @@ export function getPlan(id: number): Promise<PlanDisplay> {
 
 export function deletePlan(id: number): Promise<void> {
   return request(`/api/plans/${id}`, { method: 'DELETE' })
+}
+
+export function logTimeTrial(
+  distanceM: number,
+  timeS: number,
+  date?: string,
+): Promise<PlanUpdate> {
+  return request('/api/plans/time-trial', {
+    method: 'POST',
+    body: JSON.stringify({ distance_m: distanceM, time_s: timeS, date }),
+  })
+}
+
+export function updateWorkoutStatus(
+  workoutId: number,
+  status: WorkoutStatus,
+): Promise<WorkoutDisplay> {
+  return request(`/api/workouts/${workoutId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  })
+}
+
+export function getCalendarToken(): Promise<CalendarFeed | null> {
+  return request('/api/me/calendar-token')
+}
+
+export function issueCalendarToken(): Promise<CalendarFeed> {
+  return request('/api/me/calendar-token', { method: 'POST' })
 }
 
 async function downloadFile(path: string): Promise<void> {

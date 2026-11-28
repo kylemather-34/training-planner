@@ -10,9 +10,10 @@ from app.adaptive import run_adaptive_update
 from app.db import get_db
 from app.db_models import StoredActivity, User
 from app.deps import current_user
+from app.engine.fitness import estimate_fitness
 from app.engine.models import Units
 from app.strava import StravaAuthError, StravaClient, StravaError, StravaRateLimited, get_strava
-from app.sync import fresh_access_token, sync_user
+from app.sync import fresh_access_token, sync_user, to_engine_activities
 
 router = APIRouter(prefix="/api", tags=["me"])
 
@@ -32,12 +33,21 @@ class MeUpdate(BaseModel):
 
 
 class ActivityOut(BaseModel):
-    strava_id: int
+    strava_id: int | None
+    source: str
     date: dt.date
     name: str
     distance_m: float
     moving_time_s: int
     is_race: bool
+
+
+class FitnessOut(BaseModel):
+    baseline_weekly_km: float
+    longest_run_km: float
+    vdot: float
+    vdot_source: str
+    warnings: list[str]
 
 
 class PlanUpdateOut(BaseModel):
@@ -141,6 +151,7 @@ def list_activities(
     return [
         ActivityOut(
             strava_id=r.strava_id,
+            source=r.source,
             date=r.date,
             name=r.name,
             distance_m=r.distance_m,
@@ -149,3 +160,20 @@ def list_activities(
         )
         for r in rows
     ]
+
+
+@router.get("/me/fitness")
+def get_fitness(user: User = Depends(current_user), db: Session = Depends(get_db)) -> FitnessOut:
+    """Current fitness snapshot from synced history - shown on the plan builder so
+    someone can see what their training actually looks like before setting a goal."""
+    activities = to_engine_activities(
+        list(db.scalars(select(StoredActivity).where(StoredActivity.user_id == user.id)))
+    )
+    fit = estimate_fitness(activities, None, dt.date.today())
+    return FitnessOut(
+        baseline_weekly_km=round(fit.baseline_weekly_km, 1),
+        longest_run_km=round(fit.longest_run_km, 1),
+        vdot=round(fit.vdot, 1),
+        vdot_source=fit.source,
+        warnings=fit.warnings,
+    )

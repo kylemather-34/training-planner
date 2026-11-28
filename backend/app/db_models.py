@@ -15,6 +15,9 @@ class User(Base):
     last_name: Mapped[str] = mapped_column(String(100), default="")
     units: Mapped[str] = mapped_column(String(2), default="km")
     last_synced_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # epoch seconds
+    # Unguessable id for the read-only calendar feed URL (app/routes_calendar.py) - not a
+    # secret in the auth sense, just unguessable, so it's fine to live in a public-ish URL.
+    calendar_token: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
 
     token: Mapped["StravaToken | None"] = relationship(
         back_populates="user", cascade="all, delete-orphan", uselist=False
@@ -67,7 +70,8 @@ class StoredActivity(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
-    strava_id: Mapped[int] = mapped_column(BigInteger, unique=True)
+    strava_id: Mapped[int | None] = mapped_column(BigInteger, unique=True, nullable=True)
+    source: Mapped[str] = mapped_column(String(10), default="strava")  # strava | manual
     date: Mapped[dt.date] = mapped_column(index=True)  # athlete's local date
     name: Mapped[str] = mapped_column(String(300), default="")
     distance_m: Mapped[float] = mapped_column(Float)
@@ -88,8 +92,8 @@ class Plan(Base):
     goal: Mapped[str] = mapped_column(String(20))
     race_date: Mapped[dt.date] = mapped_column()
     start_date: Mapped[dt.date] = mapped_column()
-    days_per_week: Mapped[int] = mapped_column(Integer)
-    long_run_day: Mapped[int] = mapped_column(Integer)
+    run_days: Mapped[list] = mapped_column(JSON)  # [0..6], Monday=0, 3-6 entries
+    long_run_target_m: Mapped[float | None] = mapped_column(Float, nullable=True)
     goal_time_s: Mapped[float | None] = mapped_column(Float, nullable=True)
     recent_race: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     vdot: Mapped[float] = mapped_column(Float)

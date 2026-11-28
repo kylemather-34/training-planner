@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Link, Navigate } from 'react-router-dom'
+import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { LogTimeTrial } from '../components/LogTimeTrial'
 import { Loading } from '../components/Loading'
 import { NavBar } from '../components/NavBar'
 import { WarningBanner } from '../components/WarningBanner'
-import { ApiError, downloadPlanZip, getActivePlan } from '../lib/api'
+import { ApiError, deletePlan, downloadPlanZip, getActivePlan } from '../lib/api'
 import type { PlanDisplay, WorkoutStatus } from '../lib/types'
 
 const GOAL_LABEL: Record<string, string> = {
@@ -22,16 +23,21 @@ const STATUS_LABEL: Record<WorkoutStatus, string> = {
 const todayIso = () => new Date().toISOString().slice(0, 10)
 
 export function PlanCalendarPage() {
+  const navigate = useNavigate()
   const [plan, setPlan] = useState<PlanDisplay | null | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
+  const [cancelling, setCancelling] = useState(false)
+  const [updateReasons, setUpdateReasons] = useState<string[]>([])
 
-  useEffect(() => {
+  function load() {
     getActivePlan()
       .then(setPlan)
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Could not load your plan.'))
-  }, [])
+  }
+
+  useEffect(load, [])
 
   async function handleExportZip(planId: number) {
     setExporting(true)
@@ -42,6 +48,19 @@ export function PlanCalendarPage() {
       setExportError(err instanceof ApiError ? err.message : 'Could not export your plan.')
     } finally {
       setExporting(false)
+    }
+  }
+
+  async function handleCancelPlan(planId: number) {
+    if (!confirm('Cancel this plan? You can always start a new one.')) return
+    setCancelling(true)
+    setError(null)
+    try {
+      await deletePlan(planId)
+      navigate('/onboarding')
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not cancel your plan.')
+      setCancelling(false)
     }
   }
 
@@ -67,17 +86,32 @@ export function PlanCalendarPage() {
         <p className="subtitle">
           Race day {plan.race_date} · goal {plan.goal_time ?? plan.predicted_race_time}
         </p>
-        <button
-          className="btn btn-secondary"
-          disabled={exporting}
-          onClick={() => handleExportZip(plan.id)}
-        >
-          {exporting ? 'Preparing…' : 'Export whole plan (.zip)'}
-        </button>
+        <div className="field-row">
+          <button
+            className="btn btn-secondary"
+            disabled={exporting}
+            onClick={() => handleExportZip(plan.id)}
+          >
+            {exporting ? 'Preparing…' : 'Export whole plan (.zip)'}
+          </button>
+          <LogTimeTrial
+            units={plan.units}
+            onLogged={(reasons) => {
+              setUpdateReasons(reasons)
+              load()
+            }}
+          />
+        </div>
         {exportError && (
           <p className="error-message" role="alert">
             {exportError}
           </p>
+        )}
+        {updateReasons.length > 0 && (
+          <div className="plan-update-note">
+            <p className="field-group-label">Plan updated</p>
+            <WarningBanner warnings={updateReasons} />
+          </div>
         )}
       </header>
 
@@ -106,6 +140,14 @@ export function PlanCalendarPage() {
           </ul>
         </section>
       ))}
+
+      <button
+        className="btn btn-danger"
+        disabled={cancelling}
+        onClick={() => handleCancelPlan(plan.id)}
+      >
+        {cancelling ? 'Cancelling…' : 'Cancel this plan'}
+      </button>
 
       <NavBar />
     </div>

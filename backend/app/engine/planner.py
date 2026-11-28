@@ -29,21 +29,25 @@ from .periodization import (
     weekly_volumes,
 )
 
-# Run days relative to a Sunday long run (Mon=0 ... Sun=6). Last slot is the long run.
-DAY_TEMPLATES = {3: [1, 3, 6], 4: [0, 2, 4, 6], 5: [0, 1, 3, 4, 6], 6: [0, 1, 3, 4, 5, 6]}
-QUALITY_SLOTS = {3: [0], 4: [1], 5: [1, 2], 6: [1, 2]}
+QUALITY_COUNT = {3: 1, 4: 1, 5: 2, 6: 2}
 
-LONG_FRAC = {
-    GoalDistance.FIVE_K: 0.28,
-    GoalDistance.TEN_K: 0.30,
-    GoalDistance.HALF: 0.32,
-    GoalDistance.MARATHON: 0.35,
-}
-LONG_CAP_M = {
+LONG_TARGET_DEFAULT_M = {
     GoalDistance.FIVE_K: 14000,
     GoalDistance.TEN_K: 18000,
     GoalDistance.HALF: 24000,
     GoalDistance.MARATHON: 32000,
+}
+LONG_TARGET_MIN_M = {
+    GoalDistance.FIVE_K: 6000,
+    GoalDistance.TEN_K: 8000,
+    GoalDistance.HALF: 12000,
+    GoalDistance.MARATHON: 16000,
+}
+LONG_TARGET_MAX_M = {
+    GoalDistance.FIVE_K: 16000,
+    GoalDistance.TEN_K: 22000,
+    GoalDistance.HALF: 30000,
+    GoalDistance.MARATHON: 38000,
 }
 FINISH_CAP_M = {GoalDistance.HALF: 6000, GoalDistance.MARATHON: 10000}
 FINISH_MIN_LONG_M = {GoalDistance.HALF: 14000, GoalDistance.MARATHON: 16000}
@@ -53,6 +57,11 @@ TEMPO_MAX_MIN = {
     GoalDistance.HALF: 40,
     GoalDistance.MARATHON: 40,
 }
+# A tempo run shouldn't approach the athlete's own goal race *duration* - a 25-minute
+# tempo is a reasonable stimulus for someone racing a 5K in 18 minutes, but is nearly
+# the whole race for someone racing it in 26, which is "essentially doing the race"
+# as a midweek workout. Scale the cap by goal time, not just goal distance.
+TEMPO_RACE_TIME_FRACTION = 0.65
 INTERVAL_LADDER = [(6, 400), (5, 600), (6, 800), (5, 1000), (4, 1200), (3, 1600)]
 MIN_EASY_M = 3000.0
 AMBITIOUS_RATIO = 0.93  # goal this much faster than predicted triggers a warning
@@ -64,11 +73,16 @@ class _Ctx:
     zones: PaceZones
     goal_pace: float
     race_m: float
+    peak_km: float
+    long_target_m: float
 
 
-def _slots(days: int, long_run_day: int) -> list[int]:
-    shift = long_run_day - 6
-    return [(d + shift) % 7 for d in DAY_TEMPLATES[days]]
+def _quality_indices(n_remaining: int, n_quality: int) -> list[int]:
+    """Evenly-spaced indices into a sorted list of non-long-run days."""
+    if n_quality <= 0 or n_remaining == 0:
+        return []
+    step = n_remaining / (n_quality + 1)
+    return sorted({min(n_remaining - 1, round(step * (i + 1))) for i in range(n_quality)})
 
 
 def _quality_types(phase: Phase, days: int, goal: GoalDistance, idx: int) -> list[str]:
@@ -81,11 +95,19 @@ def _quality_types(phase: Phase, days: int, goal: GoalDistance, idx: int) -> lis
     return ["tempo"] if idx % 2 == 0 else ["intervals"]
 
 
+def _clamp_long_target(goal: GoalDistance, requested_m: float | None) -> float:
+    target = requested_m if requested_m else LONG_TARGET_DEFAULT_M[goal]
+    return max(LONG_TARGET_MIN_M[goal], min(target, LONG_TARGET_MAX_M[goal]))
+
+
 def _validate(req: PlanRequest) -> None:
-    if req.days_per_week not in DAY_TEMPLATES:
-        raise PlanError("days_per_week must be between 3 and 6")
-    if not 0 <= req.long_run_day <= 6:
-        raise PlanError("long_run_day must be 0 (Monday) to 6 (Sunday)")
+    days = sorted(set(req.run_days))
+    if len(days) != len(req.run_days):
+        raise PlanError("run_days must not contain duplicates")
+    if not 3 <= len(days) <= 6:
+        raise PlanError("Pick between 3 and 6 running days")
+    if any(not 0 <= d <= 6 for d in days):
+        raise PlanError("run_days must be 0 (Monday) to 6 (Sunday)")
     if req.race_date <= req.today:
         raise PlanError("Race date must be in the future")
 
@@ -100,36 +122,42 @@ def _regular_week(
     idx: int,
 ) -> list[Workout]:
     req, z, goal = ctx.req, ctx.zones, ctx.req.goal
-    days = req.days_per_week
-    slots = _slots(days, req.long_run_day)
+    slots = sorted(req.run_days)
+    days = len(slots)
 
     def on(slot: int) -> dt.date:
         return week_start + dt.timedelta(days=slot)
 
-    frac = LONG_FRAC[goal] + (0.07 if days == 3 else 0.0)
-    long_m = max(5000.0, w.round_to(min(LONG_CAP_M[goal], frac * vol_km * 1000)))
+    # The long run ramps toward the user's target as this week's volume approaches the
+    # plan's peak volume - down weeks and taper (both already reflected in vol_km) ease
+    # it back automatically, rather than tying it to a fixed fraction of goal distance.
+    long_m = max(5000.0, w.round_to(ctx.long_target_m * min(1.0, vol_km / ctx.peak_km)))
     finish_m = 0.0
     if phase == Phase.PEAK and goal in FINISH_CAP_M and long_m >= FINISH_MIN_LONG_M[goal]:
         finish_m = w.round_to(min(FINISH_CAP_M[goal], 0.35 * long_m))
     out = [w.long_run(on(slots[-1]), long_m, z, ctx.goal_pace, finish_m)]
 
     qtypes = _quality_types(phase, days, goal, idx)
-    q_slots = QUALITY_SLOTS[days][: len(qtypes)]
-    for qt, slot_i in zip(qtypes, q_slots, strict=True):
-        day = on(slots[slot_i])
+    remaining = slots[:-1]
+    q_indices = _quality_indices(len(remaining), len(qtypes))
+    for qt, slot_i in zip(qtypes, q_indices, strict=True):
+        day = on(remaining[slot_i])
         if qt == "tempo":
-            lo, hi = 15, TEMPO_MAX_MIN[goal]
-            minutes = max(10, w.round_to((lo + (hi - lo) * progress) * scale, 5))
+            goal_minutes = ctx.goal_pace * ctx.race_m / 1000 / 60
+            hi = min(TEMPO_MAX_MIN[goal], TEMPO_RACE_TIME_FRACTION * goal_minutes)
+            lo = min(15.0, hi)
+            floor = min(10.0, hi)
+            minutes = max(floor, w.round_to((lo + (hi - lo) * progress) * scale, 5))
             out.append(w.tempo_run(day, minutes, z))
         else:
             reps, rep_m = INTERVAL_LADDER[min(int(progress * len(INTERVAL_LADDER)), 5)]
             out.append(w.interval_session(day, max(2, round(reps * scale)), rep_m, z))
 
-    easy_slots = [i for i in range(days - 1) if i not in q_slots]
+    easy_slots = [i for i in range(len(remaining)) if i not in q_indices]
     q_total = sum(x.distance_m for x in out[1:])
     easy_total = max(vol_km * 1000 - long_m - q_total, len(easy_slots) * MIN_EASY_M)
-    each = max(MIN_EASY_M, w.round_to(easy_total / len(easy_slots)))
-    out.extend(w.easy_run(on(slots[i]), each, z) for i in easy_slots)
+    each = max(MIN_EASY_M, w.round_to(easy_total / len(easy_slots))) if easy_slots else 0.0
+    out.extend(w.easy_run(on(remaining[i]), each, z) for i in easy_slots)
     return out
 
 
@@ -141,7 +169,7 @@ def _race_week(ctx: _Ctx, week_start: dt.date, peak_km: float) -> list[Workout]:
         return week_start + dt.timedelta(days=slot)
 
     out: list[Workout] = []
-    if req.days_per_week >= 4 and race_idx - 4 >= 0:
+    if len(req.run_days) >= 4 and race_idx - 4 >= 0:
         out.append(w.sharpener(on(race_idx - 4), ctx.goal_pace, z))
     if race_idx - 2 >= 0:
         km = min(7.0, max(3.0, 0.12 * peak_km))
@@ -189,13 +217,14 @@ def generate_plan(req: PlanRequest) -> Plan:
 
     # ----- phases and volume -----
     phases = phase_layout(n, goal)
-    start_km = max(fit.baseline_weekly_km, req.days_per_week * 4.0)
+    start_km = max(fit.baseline_weekly_km, len(req.run_days) * 4.0)
     vols = weekly_volumes(phases, start_km, max(PEAK_TARGET_KM[goal], start_km), goal)
     first_build = next((i for i, p in enumerate(phases) if p in (Phase.BUILD, Phase.PEAK)), 0)
     last_hard = n - TAPER_WEEKS[goal] - 1
     peak_km = max(v for (v, _), p in zip(vols, phases, strict=True) if p != Phase.TAPER)
+    long_target_m = _clamp_long_target(goal, req.long_run_target_m)
 
-    ctx = _Ctx(req, zones, goal_pace, race_m)
+    ctx = _Ctx(req, zones, goal_pace, race_m, peak_km, long_target_m)
     weeks: list[Week] = []
     for i, (phase, (vol, down)) in enumerate(zip(phases, vols, strict=True)):
         wk_start = start + dt.timedelta(weeks=i)

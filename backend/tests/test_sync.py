@@ -134,7 +134,7 @@ def test_delete_me_with_a_saved_plan_does_not_violate_foreign_keys(client, fake,
     h = _setup(client, fake, [run(1, "2026-11-20", 10, 50)])
     plan = client.post(
         "/api/plans",
-        json={"goal": "10k", "race_date": "2027-06-01", "days_per_week": 4, "long_run_day": 6},
+        json={"goal": "10k", "race_date": "2027-06-01", "run_days": [0, 2, 4, 6]},
         headers=h,
     ).json()
     assert plan["id"]  # sanity check the plan was actually created

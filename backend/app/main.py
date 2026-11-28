@@ -10,10 +10,12 @@ from app.config import DEFAULT_SECRET, settings
 from app.engine import Activity, PlanError, PlanRequest, RaceResult, generate_plan
 from app.engine.units import format_duration, format_pace
 from app.routes_auth import router as auth_router
+from app.routes_calendar import router as calendar_router
 from app.routes_export import router as export_router
 from app.routes_garmin import router as garmin_router
 from app.routes_me import router as me_router
 from app.routes_plans import router as plans_router
+from app.routes_plans import workout_router
 from app.routes_webhook import router as webhook_router
 from app.schemas import PlanPreviewRequest
 
@@ -38,8 +40,10 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(me_router)
 app.include_router(plans_router)
+app.include_router(workout_router)
 app.include_router(export_router)
 app.include_router(webhook_router)
+app.include_router(calendar_router)
 app.include_router(garmin_router)
 
 
@@ -55,9 +59,9 @@ def preview_plan(body: PlanPreviewRequest) -> dict:
         goal=body.goal,
         race_date=body.race_date,
         today=body.today or dt.date.today(),
-        days_per_week=body.days_per_week,
-        long_run_day=body.long_run_day,
+        run_days=tuple(body.run_days),
         goal_time_s=body.goal_time_s,
+        long_run_target_m=body.long_run_target_m,
         recent_race=RaceResult(**body.recent_race.model_dump()) if body.recent_race else None,
         activities=[Activity(**a.model_dump()) for a in body.activities],
     )

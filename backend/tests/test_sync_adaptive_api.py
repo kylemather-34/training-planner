@@ -12,7 +12,7 @@ def test_sync_response_includes_plan_update_when_activity_matches_a_past_workout
     h = auth_header(sign_in(client))
     plan = client.post(
         "/api/plans",
-        json={"goal": "10k", "race_date": "2027-06-01", "days_per_week": 4, "long_run_day": 6},
+        json={"goal": "10k", "race_date": "2027-06-01", "run_days": [0, 2, 4, 6]},
         headers=h,
     ).json()
 

@@ -271,6 +271,44 @@ legend {
   gap: 20px;
 }
 
+.day-picker {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+
+.day-toggle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  padding: 8px 2px;
+  cursor: pointer;
+  background: var(--color-surface);
+}
+
+.day-toggle.selected {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.day-toggle input {
+  width: auto;
+  margin: 0;
+}
+
+.fitness-summary {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  color: var(--color-text);
+}
+
 .radio {
   flex-direction: row;
   align-items: center;

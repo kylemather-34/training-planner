@@ -73,15 +73,18 @@ class RaceResult:
     time_s: float
 
 
+DEFAULT_RUN_DAYS = (0, 2, 4, 6)  # Mon/Wed/Fri/Sun
+
+
 @dataclass
 class PlanRequest:
     goal: GoalDistance
     race_date: dt.date
     today: dt.date
-    days_per_week: int = 4  # 3..6
-    long_run_day: int = 6  # Monday=0 ... Sunday=6
+    run_days: tuple[int, ...] = DEFAULT_RUN_DAYS  # Monday=0 ... Sunday=6, 3..6 of them
     goal_time_s: float | None = None
     recent_race: RaceResult | None = None
+    long_run_target_m: float | None = None  # user's desired peak long run; None = use the default
     activities: list[Activity] = field(default_factory=list)
 
 

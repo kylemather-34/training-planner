@@ -11,7 +11,7 @@ from tests.conftest import auth_header, sign_in
 
 
 def _plan_body(**overrides):
-    body = {"goal": "10k", "race_date": "2027-03-01", "days_per_week": 4, "long_run_day": 6}
+    body = {"goal": "10k", "race_date": "2027-03-01", "run_days": [0, 2, 4, 6]}
     body.update(overrides)
     return body
 

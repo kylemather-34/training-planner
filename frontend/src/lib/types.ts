@@ -15,12 +15,21 @@ export interface Me {
 }
 
 export interface Activity {
-  strava_id: number
+  strava_id: number | null
+  source: 'strava' | 'manual'
   date: string
   name: string
   distance_m: number
   moving_time_s: number
   is_race: boolean
+}
+
+export interface FitnessSnapshot {
+  baseline_weekly_km: number
+  longest_run_km: number
+  vdot: number
+  vdot_source: string
+  warnings: string[]
 }
 
 export interface PlanUpdate {
@@ -46,9 +55,9 @@ export interface RaceResult {
 export interface PlanCreateRequest {
   goal: GoalDistance
   race_date: string
-  days_per_week: number
-  long_run_day: number
+  run_days: number[]
   goal_time_s?: number | null
+  long_run_target_m?: number | null
   recent_race?: RaceResult | null
 }
 
@@ -112,13 +121,17 @@ export interface GarminPushResult {
   errors: string[]
 }
 
+export interface CalendarFeed {
+  feed_url: string
+}
+
 export interface PlanDisplay {
   id: number
   goal: GoalDistance
   race_date: string
   start_date: string
-  days_per_week: number
-  long_run_day: number
+  run_days: number[]
+  long_run_target_m: number | null
   goal_time_s: number | null
   goal_time: string | null
   recent_race: RaceResult | null

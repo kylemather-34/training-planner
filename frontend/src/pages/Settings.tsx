@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { CalendarSync } from '../components/CalendarSync'
 import { GarminConnect } from '../components/GarminConnect'
 import { Loading } from '../components/Loading'
 import { NavBar } from '../components/NavBar'
@@ -141,6 +142,8 @@ export function SettingsPage() {
       )}
 
       <GarminConnect connected={me.garmin_connected} onChanged={load} />
+
+      <CalendarSync />
 
       <section className="settings-section settings-danger">
         <h2>Disconnect</h2>

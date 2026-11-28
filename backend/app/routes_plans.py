@@ -1,21 +1,53 @@
 import datetime as dt
+from dataclasses import asdict
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.adaptive import run_adaptive_update
 from app.db import get_db
 from app.db_models import Plan as PlanRow
 from app.db_models import StoredActivity, User
 from app.deps import current_user
 from app.engine import PlanError, PlanRequest, RaceResult, generate_plan
 from app.engine.models import Units
-from app.garmin_sync import push_workouts
-from app.plans import get_owned_plan, plan_to_display, save_plan
-from app.schemas import PlanCreateRequest
+from app.garmin_sync import push_workouts, unschedule_workouts
+from app.plans import (
+    get_owned_plan,
+    get_owned_workout,
+    plan_to_display,
+    save_plan,
+    workout_to_display,
+)
+from app.schemas import PlanCreateRequest, TimeTrialIn
 from app.sync import to_engine_activities
 
 router = APIRouter(prefix="/api/plans", tags=["plans"])
+workout_router = APIRouter(prefix="/api/workouts", tags=["plans"])
+
+
+class WorkoutStatusUpdate(BaseModel):
+    status: Literal["planned", "completed", "missed"]
+
+
+@workout_router.patch("/{workout_id}")
+def update_workout_status(
+    workout_id: int,
+    body: WorkoutStatusUpdate,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Manually mark a workout done (or undo that) - for runs not tracked on Strava at
+    all, or just to fix a bad auto-match. Clears any auto-matched activity link, since
+    a manual status change should win over whatever the matcher decided."""
+    workout = get_owned_workout(db, user, workout_id)
+    workout.status = body.status
+    workout.matched_activity_id = None
+    db.commit()
+    return workout_to_display(workout, Units(user.units))
 
 
 @router.post("")
@@ -29,9 +61,9 @@ def create_plan(
         goal=body.goal,
         race_date=body.race_date,
         today=dt.date.today(),
-        days_per_week=body.days_per_week,
-        long_run_day=body.long_run_day,
+        run_days=tuple(body.run_days),
         goal_time_s=body.goal_time_s,
+        long_run_target_m=body.long_run_target_m,
         recent_race=RaceResult(**body.recent_race.model_dump()) if body.recent_race else None,
         activities=activities,
     )
@@ -75,5 +107,35 @@ def delete_plan(
     plan_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)
 ) -> None:
     plan = get_owned_plan(db, user, plan_id)
+    if user.garmin is not None:
+        unschedule_workouts(db, user, plan.workouts)
     db.delete(plan)
     db.commit()
+
+
+@router.post("/time-trial")
+def log_time_trial(
+    body: TimeTrialIn, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> dict:
+    """Records a mid-plan time trial/race as a real race effort - it feeds the same
+    fitness estimate as a Strava race would, and can trigger the usual adaptation."""
+    db.add(
+        StoredActivity(
+            user_id=user.id,
+            source="manual",
+            date=body.date or dt.date.today(),
+            name="Time trial",
+            distance_m=body.distance_m,
+            moving_time_s=round(body.time_s),
+            is_race=True,
+        )
+    )
+    db.commit()
+    adaptation = run_adaptive_update(db, user)
+    return asdict(adaptation) if adaptation else {
+        "matched": 0,
+        "missed": 0,
+        "regenerated": False,
+        "reasons": [],
+        "completion_rate": None,
+    }
